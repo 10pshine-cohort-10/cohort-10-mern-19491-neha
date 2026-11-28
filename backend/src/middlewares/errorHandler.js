@@ -1,7 +1,23 @@
-const env = require('../config/env');
+// @ts-check
 const logger = require('../config/logger');
 const { AppError, NotFoundError } = require('../utils/errors');
 
+/**
+ * @typedef {Error & {
+ *   status?: number,
+ *   type?: string,
+ *   code?: number,
+ *   path?: string,
+ *   value?: unknown,
+ *   keyValue?: Record<string, unknown>,
+ *   errors?: Record<string, { path: string, message: string }>
+ * }} UnknownError
+ */
+
+/**
+ * @param {UnknownError} err
+ * @returns {InstanceType<typeof AppError>}
+ */
 function normalizeError(err) {
   if (err instanceof AppError) {
     return err;
@@ -16,12 +32,20 @@ function normalizeError(err) {
   }
 
   if (err.name === 'CastError') {
-    return new AppError(`Invalid ${err.path}: ${err.value}`, 400, 'INVALID_ID');
+    return new AppError(`Invalid ${err.path}: ${String(err.value)}`, 400, 'INVALID_ID');
   }
 
   if (err.code === 11000) {
     const field = Object.keys(err.keyValue || {})[0] || 'field';
     return new AppError(`Duplicate value for ${field}`, 409, 'DUPLICATE_KEY');
+  }
+
+  if (err.type === 'entity.too.large') {
+    return new AppError('Payload too large', 413, 'PAYLOAD_TOO_LARGE');
+  }
+
+  if (err.type === 'charset.unsupported' || err.type === 'encoding.unsupported') {
+    return new AppError('Unsupported media type', 415, 'UNSUPPORTED_MEDIA_TYPE');
   }
 
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
@@ -31,13 +55,27 @@ function normalizeError(err) {
   return new AppError('Internal server error', 500, 'INTERNAL_ERROR');
 }
 
+/**
+ * @param {import('express').Request} req
+ * @param {import('express').Response} _res
+ * @param {import('express').NextFunction} next
+ * @returns {void}
+ */
 function notFoundHandler(req, _res, next) {
   next(new NotFoundError(`Route not found: ${req.method} ${req.originalUrl}`));
 }
 
+/**
+ * @param {UnknownError} err
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} _next
+ * @returns {void}
+ */
 function errorHandler(err, req, res, _next) {
   const normalized = normalizeError(err);
-  const log = req.log || logger;
+  const log =
+    /** @type {import('express').Request & { log?: import('pino').Logger }} */ (req).log || logger;
 
   if (normalized.statusCode >= 500) {
     log.error({ err, statusCode: normalized.statusCode }, normalized.message);
@@ -45,6 +83,7 @@ function errorHandler(err, req, res, _next) {
     log.warn({ err: normalized, statusCode: normalized.statusCode }, normalized.message);
   }
 
+  /** @type {{ success: false, error: { message: string, code: string, details?: unknown } }} */
   const payload = {
     success: false,
     error: {
@@ -53,12 +92,8 @@ function errorHandler(err, req, res, _next) {
     },
   };
 
-  if (normalized.details) {
+  if (normalized.details !== undefined) {
     payload.error.details = normalized.details;
-  }
-
-  if (env.NODE_ENV === 'development') {
-    payload.error.stack = err.stack;
   }
 
   res.status(normalized.statusCode).json(payload);

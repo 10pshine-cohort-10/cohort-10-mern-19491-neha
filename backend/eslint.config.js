@@ -1,8 +1,10 @@
+// @ts-check
 const js = require('@eslint/js');
 const globals = require('globals');
 const prettierPlugin = require('eslint-plugin-prettier');
 const prettierConfig = require('eslint-config-prettier');
 
+/** @type {import('eslint').Linter.Config[]} */
 module.exports = [
   js.configs.recommended,
   prettierConfig,

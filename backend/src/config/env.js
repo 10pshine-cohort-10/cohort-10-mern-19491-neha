@@ -1,10 +1,21 @@
+// @ts-check
 const dotenv = require('dotenv');
 
 dotenv.config();
 
-const DEFAULT_PORT = 5000;
-const parsedPort = Number.parseInt(process.env.PORT, 10);
+/**
+ * @typedef {Object} EnvConfig
+ * @property {string} NODE_ENV
+ * @property {number} PORT
+ * @property {string} MONGODB_URI
+ * @property {string} CORS_ORIGIN
+ * @property {string} LOG_LEVEL
+ */
 
+const DEFAULT_PORT = 5000;
+const parsedPort = Number.parseInt(process.env.PORT || '', 10);
+
+/** @type {EnvConfig} */
 const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
   PORT: Number.isNaN(parsedPort) ? DEFAULT_PORT : parsedPort,

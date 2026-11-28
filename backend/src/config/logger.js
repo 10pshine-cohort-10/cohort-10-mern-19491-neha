@@ -1,9 +1,11 @@
+// @ts-check
 const pino = require('pino');
 const env = require('./env');
 
 const isDevelopment = env.NODE_ENV === 'development';
 
-const logger = pino({
+/** @type {import('pino').LoggerOptions} */
+const loggerOptions = {
   level: env.NODE_ENV === 'test' ? 'silent' : env.LOG_LEVEL,
   redact: {
     paths: [
@@ -27,6 +29,9 @@ const logger = pino({
         },
       }
     : undefined,
-});
+};
+
+/** @type {import('pino').Logger} */
+const logger = pino(loggerOptions);
 
 module.exports = logger;

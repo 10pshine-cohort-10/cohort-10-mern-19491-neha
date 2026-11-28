@@ -1,10 +1,16 @@
+// @ts-check
 const env = require('./config/env');
 const logger = require('./config/logger');
 const { connectDatabase, disconnectDatabase } = require('./config/db');
 const app = require('./app');
 
+/** @type {import('http').Server | undefined} */
 let server;
+let isShuttingDown = false;
 
+/**
+ * @returns {Promise<void>}
+ */
 async function startServer() {
   try {
     await connectDatabase();
@@ -17,13 +23,36 @@ async function startServer() {
   }
 }
 
+/**
+ * @param {NodeJS.Signals} signal
+ * @returns {Promise<void>}
+ */
 async function shutdown(signal) {
-  logger.info({ signal }, 'Shutdown signal received');
-  if (server) {
-    await new Promise((resolve) => server.close(resolve));
+  if (isShuttingDown) {
+    return;
   }
-  await disconnectDatabase();
-  process.exit(0);
+  isShuttingDown = true;
+
+  logger.info({ signal }, 'Shutdown signal received');
+  try {
+    if (server) {
+      const activeServer = server;
+      await new Promise((resolve, reject) => {
+        activeServer.close((err) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve(undefined);
+        });
+      });
+    }
+    await disconnectDatabase();
+    process.exit(0);
+  } catch (err) {
+    logger.error({ err, signal }, 'Error during graceful shutdown');
+    process.exit(1);
+  }
 }
 
 process.on('SIGINT', () => shutdown('SIGINT'));

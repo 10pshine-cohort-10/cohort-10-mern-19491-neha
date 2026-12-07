@@ -10,10 +10,42 @@ dotenv.config();
  * @property {string} MONGODB_URI
  * @property {string} CORS_ORIGIN
  * @property {string} LOG_LEVEL
+ * @property {string} JWT_SECRET
+ * @property {string} JWT_EXPIRES_IN
  */
 
 const DEFAULT_PORT = 5000;
+const JWT_SECRET_MIN_LENGTH = 32;
+const JWT_EXPIRES_IN_PATTERN = /^\d+[smhd]$/;
+
 const parsedPort = Number.parseInt(process.env.PORT || '', 10);
+
+/**
+ * Validates JWT_SECRET. The error message never includes the secret's value.
+ * @param {string | undefined} value
+ * @returns {string}
+ */
+function requireJwtSecret(value) {
+  if (typeof value !== 'string' || value.length < JWT_SECRET_MIN_LENGTH) {
+    throw new Error(
+      `JWT_SECRET environment variable is required and must be at least ${JWT_SECRET_MIN_LENGTH} characters long (generate one with: openssl rand -hex 32)`
+    );
+  }
+  return value;
+}
+
+/**
+ * @param {string | undefined} value
+ * @returns {string}
+ */
+function requireJwtExpiresIn(value) {
+  if (typeof value !== 'string' || !JWT_EXPIRES_IN_PATTERN.test(value)) {
+    throw new Error(
+      'JWT_EXPIRES_IN environment variable is required and must look like <number><s|m|h|d> (e.g. 15m, 1h, 7d)'
+    );
+  }
+  return value;
+}
 
 /** @type {EnvConfig} */
 const env = {
@@ -22,6 +54,8 @@ const env = {
   MONGODB_URI: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/notes_app',
   CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:5173',
   LOG_LEVEL: process.env.LOG_LEVEL || 'info',
+  JWT_SECRET: requireJwtSecret(process.env.JWT_SECRET),
+  JWT_EXPIRES_IN: requireJwtExpiresIn(process.env.JWT_EXPIRES_IN),
 };
 
 if (env.NODE_ENV === 'production' && !process.env.MONGODB_URI) {

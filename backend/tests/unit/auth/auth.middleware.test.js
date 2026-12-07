@@ -75,13 +75,7 @@ describe('auth.middleware authenticate', () => {
     sinon.assert.notCalled(isTokenRevoked);
   });
 
-  for (const header of [
-    'Basic dXNlcjpwYXNz',
-    'Bearer',
-    'Bearer ',
-    'bearer abc.def.ghi',
-    'Bearer a b',
-  ]) {
+  for (const header of ['Basic dXNlcjpwYXNz', 'Bearer', 'Bearer ', 'Bearer a b']) {
     it(`rejects a malformed Authorization header: "${header}"`, async () => {
       const req = fakeRequest(header);
 
@@ -180,6 +174,16 @@ describe('auth.middleware authenticate', () => {
     await authenticate(fakeRequest(`Bearer ${token}`), res, next);
 
     sinon.assert.calledOnceWithExactly(next, dbError);
+  });
+
+  it('accepts a lowercase "bearer" scheme', async () => {
+    const token = signToken({ sub: USER_ID }, { jwtid: 'jti-lower', expiresIn: '1h' });
+    const req = fakeRequest(`bearer ${token}`);
+
+    await authenticate(req, res, next);
+
+    sinon.assert.calledOnceWithExactly(next);
+    expect(req.user).to.include({ id: USER_ID, jti: 'jti-lower' });
   });
 
   it('attaches req.user and calls next() for a valid token', async () => {

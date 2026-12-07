@@ -14,10 +14,7 @@ const authRoutes = require('./routes/auth.routes');
 /** @type {import('express').Express} */
 const app = express();
 
-// Trust exactly one reverse proxy hop so req.ip (used by the auth rate limiter) is the
-// real client IP from X-Forwarded-For. Without a proxy in front, clients could spoof
-// that header, so keep this in step with the deployment topology.
-app.set('trust proxy', 1);
+app.set('trust proxy', env.TRUST_PROXY);
 
 app.use(helmet());
 app.use(

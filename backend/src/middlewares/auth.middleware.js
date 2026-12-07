@@ -5,7 +5,7 @@ const logger = require('../config/logger');
 const userRepository = require('../repositories/user.repository');
 const { UnauthorizedError } = require('../utils/errors');
 
-const BEARER_PATTERN = /^Bearer ([^\s]+)$/;
+const BEARER_PATTERN = /^Bearer ([^\s]+)$/i;
 const INVALID_TOKEN_MESSAGE = 'Invalid or expired token';
 
 /**

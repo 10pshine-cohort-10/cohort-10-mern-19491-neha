@@ -62,7 +62,9 @@ function normalizeError(err) {
  * @returns {void}
  */
 function notFoundHandler(req, _res, next) {
-  next(new NotFoundError(`Route not found: ${req.method} ${req.originalUrl}`));
+  // req.path, not req.originalUrl: the message is logged and returned to the client,
+  // and query strings can contain tokens or personal data.
+  next(new NotFoundError(`Route not found: ${req.method} ${req.path}`));
 }
 
 /**

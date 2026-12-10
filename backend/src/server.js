@@ -4,6 +4,7 @@ const logger = require('./config/logger');
 const { connectDatabase, disconnectDatabase } = require('./config/db');
 const { User } = require('./models/user.model');
 const { RevokedToken } = require('./models/revokedToken.model');
+const { Note } = require('./models/note.model');
 const app = require('./app');
 
 /** @type {import('http').Server | undefined} */
@@ -16,7 +17,7 @@ let isShuttingDown = false;
 async function startServer() {
   try {
     await connectDatabase();
-    await Promise.all([User.init(), RevokedToken.init()]);
+    await Promise.all([User.init(), RevokedToken.init(), Note.init()]);
     server = app.listen(env.PORT, () => {
       logger.info({ port: env.PORT, env: env.NODE_ENV }, 'Server listening');
     });

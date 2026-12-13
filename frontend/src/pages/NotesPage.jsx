@@ -1,14 +1,36 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { notesApi } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import NoteCard from '../components/NoteCard.jsx'
 import NoteModal from '../components/NoteModal.jsx'
+import ProfileModal from '../components/ProfileModal.jsx'
+import {
+  cleanImportedNote,
+  downloadJson,
+  parseImportFile,
+  todayString,
+} from '../utils/notesTransfer.js'
 
 const PAGE_SIZE = 9
 const SEARCH_DELAY_MS = 400
 
+function getInitials(user) {
+  const words = (user.name || '').trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) {
+    return user.email.charAt(0).toUpperCase()
+  }
+  return words
+    .slice(0, 2)
+    .map((word) => word.charAt(0).toUpperCase())
+    .join('')
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`
+}
+
 function NotesPage() {
-  const { user, logout } = useAuth()
+  const { user } = useAuth()
 
   const [notes, setNotes] = useState([])
   const [page, setPage] = useState(1)
@@ -16,6 +38,7 @@ function NotesPage() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
@@ -26,6 +49,14 @@ function NotesPage() {
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editingNote, setEditingNote] = useState(null)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  const [exporting, setExporting] = useState(false)
+  // e.g. "Importing 3 / 20…" while an import runs, otherwise ''.
+  const [importProgress, setImportProgress] = useState('')
+  const fileInputRef = useRef(null)
+  const busy = exporting || importProgress !== ''
 
   // Wait until the user stops typing before searching.
   useEffect(() => {
@@ -71,7 +102,7 @@ function NotesPage() {
 
   function reloadNotes() {
     setLoading(true)
-    setReloadCount(reloadCount + 1)
+    setReloadCount((count) => count + 1)
   }
 
   function goToPage(newPage) {
@@ -88,6 +119,14 @@ function NotesPage() {
     setPage(1)
   }
 
+  function clearFilters() {
+    setLoading(true)
+    setSearchInput('')
+    setSearch('')
+    setTag('')
+    setPage(1)
+  }
+
   function openNewNote() {
     setEditingNote(null)
     setModalOpen(true)
@@ -101,6 +140,12 @@ function NotesPage() {
   function closeModal() {
     setModalOpen(false)
     setEditingNote(null)
+  }
+
+  function clearMessages() {
+    setError('')
+    setSuccess('')
+    setMenuOpen(false)
   }
 
   // Errors are shown inside the modal, so they are not caught here.
@@ -142,19 +187,93 @@ function NotesPage() {
     }
   }
 
+  async function handleExport() {
+    clearMessages()
+    setExporting(true)
+    try {
+      const allNotes = await notesApi.listAll()
+      if (allNotes.length === 0) {
+        setSuccess('No notes to export')
+        return
+      }
+      const data = allNotes.map((note) => ({
+        title: note.title,
+        content: note.content,
+        tags: note.tags,
+        isPinned: note.isPinned,
+      }))
+      downloadJson(data, `notes-export-${todayString()}.json`)
+      setSuccess(`Exported ${plural(data.length, 'note')}`)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  async function handleImportFile(event) {
+    const file = event.target.files[0]
+    // Reset the input so picking the same file again still fires onChange.
+    event.target.value = ''
+    if (!file) {
+      return
+    }
+    clearMessages()
+
+    let rawNotes
+    try {
+      rawNotes = await parseImportFile(file)
+    } catch (err) {
+      setError(err.message)
+      return
+    }
+
+    const validNotes = rawNotes.map(cleanImportedNote).filter((note) => note !== null)
+    const skipped = rawNotes.length - validNotes.length
+    if (validNotes.length === 0) {
+      setError('No notes could be imported from this file.')
+      return
+    }
+
+    let imported = 0
+    let failed = 0
+    try {
+      // One at a time, so the server is not flooded and progress can be shown.
+      for (let i = 0; i < validNotes.length; i++) {
+        setImportProgress(`Importing ${i + 1} / ${validNotes.length}…`)
+        try {
+          await notesApi.create(validNotes[i])
+          imported += 1
+        } catch (err) {
+          // The session expired: the global 401 handler logs the user out.
+          if (err.status === 401) {
+            return
+          }
+          failed += 1
+        }
+      }
+    } finally {
+      setImportProgress('')
+    }
+
+    let summary = `Imported ${plural(imported, 'note')}`
+    if (skipped > 0) {
+      summary += `, skipped ${skipped} (missing or too-long title or content)`
+    }
+    if (failed > 0) {
+      summary += `, ${failed} failed to save`
+    }
+    setSuccess(summary)
+    setPage(1)
+    reloadNotes()
+  }
+
   const isFiltering = search !== '' || tag !== ''
 
-  let body
-  if (loading) {
-    body = <p className="status-text">Loading notes...</p>
-  } else if (notes.length === 0 && isFiltering) {
-    body = <p className="status-text">No notes match your search.</p>
-  } else if (notes.length === 0) {
-    body = <p className="status-text">No notes yet — create your first one.</p>
-  } else {
-    body = (
+  function renderGrid(list) {
+    return (
       <div className="notes-grid">
-        {notes.map((note) => (
+        {list.map((note) => (
           <NoteCard
             key={note._id}
             note={note}
@@ -168,32 +287,123 @@ function NotesPage() {
     )
   }
 
+  let body
+  if (loading) {
+    body = (
+      <div className="notes-grid" aria-busy="true" aria-label="Loading notes">
+        {[1, 2, 3, 4, 5, 6].map((n) => (
+          <div key={n} className="skeleton-card" />
+        ))}
+      </div>
+    )
+  } else if (notes.length === 0 && isFiltering) {
+    body = (
+      <div className="empty-state">
+        <div className="empty-icon">🔍</div>
+        <h2>No notes match your search</h2>
+        <p>Try a different word or tag.</p>
+        <button type="button" className="btn" onClick={clearFilters}>
+          Clear filters
+        </button>
+      </div>
+    )
+  } else if (notes.length === 0) {
+    body = (
+      <div className="empty-state">
+        <div className="empty-icon">📝</div>
+        <h2>No notes yet</h2>
+        <p>Capture your first thought — it only takes a second.</p>
+        <button type="button" className="btn btn-primary" onClick={openNewNote}>
+          + New Note
+        </button>
+      </div>
+    )
+  } else {
+    // The backend sorts pinned notes first, so this groups the current page only.
+    const pinnedNotes = notes.filter((note) => note.isPinned)
+    const otherNotes = notes.filter((note) => !note.isPinned)
+    body = (
+      <>
+        {pinnedNotes.length > 0 && <h2 className="section-heading">Pinned</h2>}
+        {pinnedNotes.length > 0 && renderGrid(pinnedNotes)}
+        {pinnedNotes.length > 0 && otherNotes.length > 0 && (
+          <h2 className="section-heading">Others</h2>
+        )}
+        {otherNotes.length > 0 && renderGrid(otherNotes)}
+      </>
+    )
+  }
+
   return (
     <div className="notes-page">
-      <header className="app-header">
+      <header className="app-nav">
         <div className="logo">Noted</div>
-        <div className="header-user">
-          <span className="user-name">{user.name || user.email}</span>
-          {user.name && <span className="user-email">{user.email}</span>}
+
+        <input
+          type="search"
+          className="search-input nav-search"
+          placeholder="Search notes..."
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          aria-label="Search notes"
+        />
+
+        <div className="nav-right">
+          <button
+            type="button"
+            className="btn menu-btn"
+            onClick={() => setMenuOpen(!menuOpen)}
+            aria-label="More actions"
+            aria-expanded={menuOpen}
+          >
+            ⋯
+          </button>
+          <div className={menuOpen ? 'nav-tools open' : 'nav-tools'}>
+            <button type="button" className="btn" onClick={handleExport} disabled={busy}>
+              {exporting ? 'Exporting…' : 'Export'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => fileInputRef.current.click()}
+              disabled={busy}
+            >
+              {importProgress || 'Import'}
+            </button>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportFile}
+            hidden
+          />
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={openNewNote}
+            aria-label="New note"
+          >
+            + <span className="hide-mobile">New Note</span>
+          </button>
+          <button
+            type="button"
+            className="avatar"
+            onClick={() => setProfileOpen(true)}
+            aria-label="Open profile"
+            title={user.name || user.email}
+          >
+            {getInitials(user)}
+          </button>
         </div>
-        <button type="button" className="btn" onClick={logout}>
-          Logout
-        </button>
       </header>
 
       <main className="notes-main">
-        <div className="toolbar">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Search notes..."
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            aria-label="Search notes"
-          />
-          {tag && (
+        {tag && (
+          <div className="filter-row">
             <span className="tag-chip">
-              #{tag}
+              Tag: #{tag}
               <button
                 type="button"
                 className="tag-remove"
@@ -203,11 +413,24 @@ function NotesPage() {
                 ×
               </button>
             </span>
-          )}
-          <button type="button" className="btn btn-primary" onClick={openNewNote}>
-            + New Note
-          </button>
-        </div>
+          </div>
+        )}
+
+        {importProgress && <div className="banner banner-info">{importProgress}</div>}
+
+        {success && (
+          <div className="banner banner-success banner-dismissible">
+            <span>{success}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setSuccess('')}
+              aria-label="Dismiss message"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="banner banner-error banner-dismissible">
@@ -251,6 +474,13 @@ function NotesPage() {
       </main>
 
       {modalOpen && <NoteModal note={editingNote} onSave={handleSave} onClose={closeModal} />}
+      {profileOpen && (
+        <ProfileModal
+          initials={getInitials(user)}
+          total={isFiltering ? null : total}
+          onClose={() => setProfileOpen(false)}
+        />
+      )}
     </div>
   )
 }

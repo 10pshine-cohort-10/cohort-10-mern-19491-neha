@@ -1,5 +1,7 @@
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || ''
 const TOKEN_KEY = 'noted_token'
+const LIST_ALL_PAGE_SIZE = 50 // the backend's largest allowed limit
+const LIST_ALL_MAX_PAGES = 100
 
 // The token is kept in memory too, so the app still works if localStorage is blocked.
 let currentToken = readStoredToken()
@@ -116,4 +118,20 @@ export const notesApi = {
   create: (note) => request('/api/notes', { method: 'POST', body: note }),
   update: (id, changes) => request(`/api/notes/${id}`, { method: 'PATCH', body: changes }),
   remove: (id) => request(`/api/notes/${id}`, { method: 'DELETE' }),
+
+  // Loads every note, one page at a time. Used by export and the profile stats.
+  listAll: async () => {
+    const allNotes = []
+    let page = 1
+    // The page cap is a safety net so this loop can never run forever.
+    while (page <= LIST_ALL_MAX_PAGES) {
+      const data = await notesApi.list({ page, limit: LIST_ALL_PAGE_SIZE })
+      allNotes.push(...data.notes)
+      if (page >= data.pagination.totalPages) {
+        break
+      }
+      page += 1
+    }
+    return allNotes
+  },
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { TagPill } from './NoteCard.jsx'
 
 // These match the backend's Zod rules in note.validator.js.
 const TITLE_MAX_LENGTH = 150
@@ -135,9 +136,19 @@ function NoteModal({ note, onSave, onClose }) {
   }
 
   return (
-    <div className="modal-overlay">
+    // onMouseDown (not onClick), so dragging a text selection out of the modal
+    // does not close it and lose what was typed.
+    <div
+      className="modal-overlay"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
-        <h2 id="modal-heading">{note ? 'Edit note' : 'New note'}</h2>
+        <div className="modal-header">
+          <h2 id="modal-heading">{note ? 'Edit note' : 'New note'}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
 
         {serverError && <div className="banner banner-error">{serverError}</div>}
 
@@ -187,17 +198,7 @@ function NoteModal({ note, onSave, onClose }) {
             {tags.length > 0 && (
               <div className="tag-list">
                 {tags.map((tag) => (
-                  <span key={tag} className="tag-pill tag-editable">
-                    #{tag}
-                    <button
-                      type="button"
-                      className="tag-remove"
-                      onClick={() => removeTag(tag)}
-                      aria-label={`Remove tag ${tag}`}
-                    >
-                      ×
-                    </button>
-                  </span>
+                  <TagPill key={tag} tag={tag} onRemove={removeTag} />
                 ))}
               </div>
             )}

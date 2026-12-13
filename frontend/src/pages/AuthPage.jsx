@@ -48,6 +48,7 @@ function AuthPage({ mode }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [fieldErrors, setFieldErrors] = useState({})
   const [serverError, setServerError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -100,8 +101,9 @@ function AuthPage({ mode }) {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <div className="logo">Noted</div>
-        <h1>Welcome to Noted</h1>
+        <div className="logo auth-logo">Noted</div>
+        <p className="auth-tagline">A calm, cozy place for all your notes.</p>
+        <h1>{isSignup ? 'Create your account' : 'Welcome back'}</h1>
 
         <div className="auth-tabs">
           <Link to="/login" className={isSignup ? 'auth-tab' : 'auth-tab active'}>
@@ -144,13 +146,24 @@ function AuthPage({ mode }) {
 
           <div className="field">
             <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={isSignup ? 'new-password' : 'current-password'}
-            />
+            <div className="password-wrap">
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={isSignup ? 'new-password' : 'current-password'}
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
             {fieldErrors.password && <p className="field-error">{fieldErrors.password}</p>}
           </div>
 

@@ -50,9 +50,29 @@ class UnauthorizedError extends AppError {
   }
 }
 
+class ConflictError extends AppError {
+  /**
+   * @param {string} [message='Resource already exists']
+   */
+  constructor(message = 'Resource already exists') {
+    super(message, 409, 'CONFLICT');
+  }
+}
+
+class TooManyRequestsError extends AppError {
+  /**
+   * @param {string} [message='Too many requests, please try again later']
+   */
+  constructor(message = 'Too many requests, please try again later') {
+    super(message, 429, 'TOO_MANY_REQUESTS');
+  }
+}
+
 module.exports = {
   AppError,
   NotFoundError,
   ValidationError,
   UnauthorizedError,
+  ConflictError,
+  TooManyRequestsError,
 };

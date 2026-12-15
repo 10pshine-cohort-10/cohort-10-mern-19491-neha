@@ -9,9 +9,12 @@ const env = require('./config/env');
 const requestLogger = require('./middlewares/requestLogger');
 const { notFoundHandler, errorHandler } = require('./middlewares/errorHandler');
 const healthRoutes = require('./routes/health.routes');
+const authRoutes = require('./routes/auth.routes');
 
 /** @type {import('express').Express} */
 const app = express();
+
+app.set('trust proxy', env.TRUST_PROXY);
 
 app.use(helmet());
 app.use(
@@ -25,7 +28,9 @@ app.use(mongoSanitize());
 app.use(requestLogger);
 
 app.use('/api/health', healthRoutes);
+app.use('/api/auth', authRoutes);
 
+// Must stay last: 404 for unmatched routes, then the global error handler.
 app.use(notFoundHandler);
 app.use(errorHandler);
 

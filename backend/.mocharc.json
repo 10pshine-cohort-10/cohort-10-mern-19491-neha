@@ -1,0 +1,7 @@
+{
+  "require": ["tests/setup.js"],
+  "spec": "tests/unit/**/*.test.js",
+  "timeout": 10000,
+  "forbid-only": true,
+  "forbid-pending": true
+}

@@ -1,11 +1,14 @@
 // @ts-check
 const { expect } = require('chai');
+const sinon = require('sinon');
+const dotenv = require('dotenv');
 
 const ENV_PATH = require.resolve('../../../src/config/env');
 
 /**
  * Re-evaluates env.js with the given overrides (undefined deletes the variable),
- * then restores process.env and the module cache.
+ * then restores process.env and the module cache. dotenv.config() is a no-op while
+ * env.js reloads, so values from a local .env file cannot leak into the tests.
  * @param {Record<string, string | undefined>} overrides
  * @returns {import('../../../src/config/env').EnvConfig}
  */
@@ -22,9 +25,11 @@ function loadEnv(overrides) {
     }
   }
   delete require.cache[ENV_PATH];
+  const configStub = sinon.stub(dotenv, 'config').returns({ parsed: {} });
   try {
     return require(ENV_PATH);
   } finally {
+    configStub.restore();
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) {
         delete process.env[key];

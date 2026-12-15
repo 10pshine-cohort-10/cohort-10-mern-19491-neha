@@ -63,22 +63,27 @@ const loginSchema = z.object({
  */
 
 /**
- * Builds middleware that validates `req.body` against `schema` and replaces it with
- * the parsed (normalized) result. Failures go to the error handler as a ValidationError
- * with field-level details.
+ * @typedef {'body' | 'params' | 'query'} RequestSource
+ */
+
+/**
+ * Builds middleware that validates `req[source]` (default `req.body`) against `schema`
+ * and replaces it with the parsed (normalized) result. Failures go to the error handler
+ * as a ValidationError with field-level details.
  * @param {z.ZodType} schema
+ * @param {RequestSource} [source='body']
  * @returns {import('express').RequestHandler}
  */
-function validate(schema) {
-  return function validateBody(req, _res, next) {
-    const result = schema.safeParse(req.body ?? {});
+function validate(schema, source = 'body') {
+  return function validateRequest(req, _res, next) {
+    const result = schema.safeParse(req[source] ?? {});
     if (!result.success) {
       // Zod can report several issues for one field (for example a type error and a
       // length error); only the first, most fundamental one is returned per field.
       /** @type {Map<string, FieldError>} */
       const byField = new Map();
       for (const issue of result.error.issues) {
-        const field = issue.path.map(String).join('.') || 'body';
+        const field = issue.path.map(String).join('.') || source;
         if (!byField.has(field)) {
           byField.set(field, { field, message: issue.message });
         }
@@ -87,7 +92,15 @@ function validate(schema) {
       next(new ValidationError('Validation failed', details));
       return;
     }
-    req.body = result.data;
+    // Express 4 lets us overwrite params and query; the casts are needed because
+    // Express types them as string maps, but the parsed data can hold numbers.
+    if (source === 'params') {
+      req.params = /** @type {import('express').Request['params']} */ (result.data);
+    } else if (source === 'query') {
+      req.query = /** @type {import('express').Request['query']} */ (result.data);
+    } else {
+      req.body = result.data;
+    }
     next();
   };
 }

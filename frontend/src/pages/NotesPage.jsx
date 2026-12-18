@@ -258,7 +258,7 @@ function NotesPage() {
 
     let summary = `Imported ${plural(imported, 'note')}`
     if (skipped > 0) {
-      summary += `, skipped ${skipped} (missing or too-long title or content)`
+      summary += `, skipped ${skipped} (missing title or content, or too long)`
     }
     if (failed > 0) {
       summary += `, ${failed} failed to save`

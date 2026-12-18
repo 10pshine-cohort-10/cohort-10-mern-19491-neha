@@ -219,6 +219,16 @@ function RichTextEditor({ value, onChange, placeholder, disabled = false }) {
     editor.setEditable(!disabled, false)
   }, [editor, disabled])
 
+  // useEditor only reads `content` once. If the parent passes a different value
+  // later (e.g. another note), load it. Skip it when it already matches, so the
+  // cursor does not jump while typing.
+  useEffect(() => {
+    const isSame = value === editor.getHTML() || (value === '' && editor.isEmpty)
+    if (!isSame) {
+      editor.commands.setContent(value, { emitUpdate: false })
+    }
+  }, [editor, value])
+
   function isButtonDisabled(button) {
     if (disabled) {
       return true

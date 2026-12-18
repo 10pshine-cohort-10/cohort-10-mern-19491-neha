@@ -512,11 +512,73 @@ button.avatar:hover {
   overflow-wrap: anywhere;
 }
 
-.note-preview {
+.note-card-preview {
   margin: 0;
   color: var(--text-muted);
   font-size: 0.95rem;
+  line-height: 1.5;
   overflow-wrap: anywhere;
+  /* Show about 5 lines, then cut off with "…". */
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.note-card-empty {
+  font-style: italic;
+  opacity: 0.75;
+}
+
+.note-card-preview p,
+.note-card-preview h2,
+.note-card-preview h3,
+.note-card-preview ul,
+.note-card-preview ol,
+.note-card-preview blockquote {
+  margin: 0 0 0.35em;
+}
+
+.note-card-preview h2,
+.note-card-preview h3 {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.note-card-preview strong {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.note-card-preview em {
+  font-style: italic;
+}
+
+.note-card-preview u {
+  text-decoration: underline;
+}
+
+.note-card-preview s {
+  text-decoration: line-through;
+}
+
+.note-card-preview ul,
+.note-card-preview ol {
+  padding-left: 1.2em;
+}
+
+.note-card-preview blockquote {
+  padding-left: 8px;
+  border-left: 2px solid var(--primary);
+}
+
+.note-card-preview code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.85em;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface);
 }
 
 /* Title + preview: clicking it opens the editor. */
@@ -525,22 +587,6 @@ button.avatar:hover {
   flex-direction: column;
   gap: 10px;
   cursor: pointer;
-}
-
-.note-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.note-badge {
-  font-size: 0.7rem;
-  font-weight: 700;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--primary-light);
-  color: var(--primary-dark);
 }
 
 .tag-list {
@@ -917,7 +963,7 @@ button.tag-pill:hover {
 }
 
 .ProseMirror strong {
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .ProseMirror em {

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { TagPill } from './NoteCard.jsx'
 import RichTextEditor from './RichTextEditor.jsx'
-import { plainTextToHtml } from '../utils/notesTransfer.js'
+import { htmlToPlainText, plainTextToHtml } from '../utils/notesTransfer.js'
 
 // These match the backend's Zod rules in note.validator.js.
 const TITLE_MAX_LENGTH = 150
@@ -48,6 +48,9 @@ function NoteModal({ note, onSave, onClose }) {
   const [errors, setErrors] = useState({})
   const [serverError, setServerError] = useState('')
   const [saving, setSaving] = useState(false)
+  // Used to focus the first field with an error.
+  const titleRef = useRef(null)
+  const editorWrapRef = useRef(null)
 
   const contentChanged = baseline !== null && content !== baseline
   const tagsChanged = JSON.stringify(tags) !== JSON.stringify(startTags)
@@ -85,6 +88,27 @@ function NoteModal({ note, onSave, onClose }) {
     setContent(html)
     // The first call comes right after the editor loads: remember it as the baseline.
     setBaseline((current) => (current === null ? html : current))
+    // Clear "content is required" as soon as there is some text.
+    if (htmlToPlainText(html) !== '') {
+      setErrors((current) => ({ ...current, content: '' }))
+    }
+  }
+
+  function handleTitleChange(event) {
+    const value = event.target.value
+    setTitle(value)
+    // Clear "title is required" as soon as there is a title.
+    if (value.trim() !== '') {
+      setErrors((current) => ({ ...current, title: '' }))
+    }
+  }
+
+  function focusFirstError(newErrors) {
+    if (newErrors.title) {
+      titleRef.current.focus()
+    } else if (newErrors.content) {
+      editorWrapRef.current.querySelector('.ProseMirror').focus()
+    }
   }
 
   function addTag() {
@@ -129,7 +153,10 @@ function NoteModal({ note, onSave, onClose }) {
     } else if (title.trim().length > TITLE_MAX_LENGTH) {
       newErrors.title = `Title must be at most ${TITLE_MAX_LENGTH} characters`
     }
-    if (overLimit) {
+    // Empty paragraphs or only spaces count as no content.
+    if (htmlToPlainText(content) === '') {
+      newErrors.content = 'Note content is required'
+    } else if (overLimit) {
       newErrors.content = `Content must be at most ${CONTENT_MAX_LENGTH.toLocaleString()} characters`
     }
     if (tagInput.trim() !== '') {
@@ -169,6 +196,7 @@ function NoteModal({ note, onSave, onClose }) {
     const newErrors = validate()
     setErrors(newErrors)
     if (Object.keys(newErrors).length > 0) {
+      focusFirstError(newErrors)
       return
     }
 
@@ -229,14 +257,16 @@ function NoteModal({ note, onSave, onClose }) {
               id="note-title"
               type="text"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              ref={titleRef}
+              onChange={handleTitleChange}
               maxLength={TITLE_MAX_LENGTH}
+              aria-invalid={errors.title ? 'true' : undefined}
               autoFocus
             />
             {errors.title && <p className="field-error">{errors.title}</p>}
           </div>
 
-          <div className="field">
+          <div className="field" ref={editorWrapRef}>
             <div className="label-row">
               <span className="field-label">Content</span>
               <span className={counterClass} aria-live="polite">

@@ -1,3 +1,5 @@
+import DOMPurify from 'dompurify'
+
 // Import limits. The note rules match the backend's Zod rules in note.validator.js.
 const MAX_IMPORT_BYTES = 1024 * 1024
 const MAX_IMPORT_NOTES = 200
@@ -26,8 +28,19 @@ export function plainTextToHtml(text) {
     .join('')
 }
 
-// Turns note content (HTML or old plain text) into a short plain-text preview.
-// DOMParser only reads the HTML: it does not run scripts or show anything.
+// The only tags a note preview may contain. Everything else (scripts, links,
+// images, styles, event attributes...) is removed by DOMPurify.
+const PREVIEW_TAGS = ['p', 'br', 'strong', 'em', 'u', 's', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'code']
+
+// Makes note content safe to show as HTML on the dashboard.
+// Old plain-text notes are converted to HTML first.
+export function sanitizeNoteHtml(html) {
+  const asHtml = html.includes('<') ? html : plainTextToHtml(html)
+  return DOMPurify.sanitize(asHtml, { ALLOWED_TAGS: PREVIEW_TAGS, ALLOWED_ATTR: [] })
+}
+
+// Turns note content (HTML or old plain text) into plain text, cut at maxLength
+// if one is given. DOMParser only reads the HTML: it does not run scripts or show anything.
 export function htmlToPlainText(html, maxLength) {
   let text = html
   if (html.includes('<')) {
@@ -36,7 +49,7 @@ export function htmlToPlainText(html, maxLength) {
     text = new DOMParser().parseFromString(spaced, 'text/html').body.textContent
   }
   text = text.replace(/\s+/g, ' ').trim()
-  if (text.length > maxLength) {
+  if (maxLength && text.length > maxLength) {
     text = text.slice(0, maxLength).trimEnd() + '…'
   }
   return text
@@ -74,7 +87,8 @@ export function cleanImportedNote(raw) {
   // Content can be HTML (from the editor) or plain text (older exports).
   // It is stored as it is; the editor converts plain text when the note is opened.
   const content = typeof raw.content === 'string' ? raw.content : ''
-  if (content.length > CONTENT_MAX_LENGTH) {
+  // Same rule as the note editor: content is required, and empty tags don't count.
+  if (htmlToPlainText(content) === '' || content.length > CONTENT_MAX_LENGTH) {
     return null
   }
 

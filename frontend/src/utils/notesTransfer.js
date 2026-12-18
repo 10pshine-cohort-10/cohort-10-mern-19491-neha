@@ -6,6 +6,42 @@ const CONTENT_MAX_LENGTH = 10000
 const MAX_TAGS = 10
 const TAG_MAX_LENGTH = 30
 
+// Notes made before the rich text editor are plain text. This turns that text
+// into HTML for the editor: blank lines start a new paragraph, single newlines
+// become <br>. Special characters are escaped so they show up as text.
+export function plainTextToHtml(text) {
+  if (text.trim() === '') {
+    return ''
+  }
+  const escaped = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+  return escaped
+    .replace(/\r\n/g, '\n')
+    .split(/\n\s*\n/)
+    .map((paragraph) => `<p>${paragraph.replace(/\n/g, '<br>')}</p>`)
+    .join('')
+}
+
+// Turns note content (HTML or old plain text) into a short plain-text preview.
+// DOMParser only reads the HTML: it does not run scripts or show anything.
+export function htmlToPlainText(html, maxLength) {
+  let text = html
+  if (html.includes('<')) {
+    // Add a space between tags first, so "<p>one</p><p>two</p>" reads "one two".
+    const spaced = html.replace(/></g, '> <')
+    text = new DOMParser().parseFromString(spaced, 'text/html').body.textContent
+  }
+  text = text.replace(/\s+/g, ' ').trim()
+  if (text.length > maxLength) {
+    text = text.slice(0, maxLength).trimEnd() + '…'
+  }
+  return text
+}
+
 // Today's local date as YYYY-MM-DD.
 export function todayString() {
   const now = new Date()
@@ -35,6 +71,8 @@ export function cleanImportedNote(raw) {
   if (title === '' || title.length > TITLE_MAX_LENGTH) {
     return null
   }
+  // Content can be HTML (from the editor) or plain text (older exports).
+  // It is stored as it is; the editor converts plain text when the note is opened.
   const content = typeof raw.content === 'string' ? raw.content : ''
   if (content.length > CONTENT_MAX_LENGTH) {
     return null

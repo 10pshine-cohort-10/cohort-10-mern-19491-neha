@@ -1,3 +1,5 @@
+import { htmlToPlainText } from '../utils/notesTransfer.js'
+
 const PREVIEW_LENGTH = 150
 const TAG_COLORS = ['peach', 'mint', 'lavender', 'sky', 'butter', 'rose']
 
@@ -8,6 +10,11 @@ function tagColor(tag) {
     hash = (hash * 31 + tag.charCodeAt(i)) % 1000
   }
   return TAG_COLORS[hash % TAG_COLORS.length]
+}
+
+// True if the note uses rich text formatting (bold, lists, headings...).
+function hasFormatting(html) {
+  return /<(strong|em|u|s|code|ul|ol|h2|blockquote)[\s>]/i.test(html)
 }
 
 // A colored tag pill. With onRemove it shows an × button (used in the note modal),
@@ -39,10 +46,9 @@ export function TagPill({ tag, onClick, onRemove }) {
 }
 
 function NoteCard({ note, onEdit, onDelete, onTogglePin, onTagClick }) {
-  let preview = note.content || ''
-  if (preview.length > PREVIEW_LENGTH) {
-    preview = preview.slice(0, PREVIEW_LENGTH).trimEnd() + '…'
-  }
+  const content = note.content || ''
+  // The card shows plain text only; the HTML is only rendered by the editor.
+  const preview = htmlToPlainText(content, PREVIEW_LENGTH)
 
   const date = new Date(note.updatedAt).toLocaleDateString(undefined, {
     month: 'short',
@@ -52,9 +58,11 @@ function NoteCard({ note, onEdit, onDelete, onTogglePin, onTagClick }) {
 
   return (
     <article className={note.isPinned ? 'note-card pinned' : 'note-card'}>
-      <h3 className="note-title">{note.title}</h3>
-
-      {preview && <p className="note-preview">{preview}</p>}
+      {/* Clicking the title or preview opens the editor (the Edit button does too). */}
+      <div className="note-body" onClick={() => onEdit(note)}>
+        <h3 className="note-title">{note.title}</h3>
+        {preview && <p className="note-preview">{preview}</p>}
+      </div>
 
       {note.tags.length > 0 && (
         <div className="tag-list">
@@ -65,7 +73,10 @@ function NoteCard({ note, onEdit, onDelete, onTogglePin, onTagClick }) {
       )}
 
       <div className="note-card-footer">
-        <span className="note-date">Updated {date}</span>
+        <span className="note-meta">
+          <span className="note-date">Updated {date}</span>
+          {hasFormatting(content) && <span className="note-badge">Formatted</span>}
+        </span>
         <div className="note-actions">
           <button
             type="button"

@@ -1,32 +1,91 @@
 import { useEffect, useState } from 'react'
 import { TagPill } from './NoteCard.jsx'
+import RichTextEditor from './RichTextEditor.jsx'
+import { plainTextToHtml } from '../utils/notesTransfer.js'
 
 // These match the backend's Zod rules in note.validator.js.
 const TITLE_MAX_LENGTH = 150
 const CONTENT_MAX_LENGTH = 10000
 const MAX_TAGS = 10
 const TAG_MAX_LENGTH = 30
+// The content counter turns amber above 90% of the limit.
+const CONTENT_WARNING_LENGTH = CONTENT_MAX_LENGTH * 0.9
+
+// The HTML the editor starts with. Old plain-text notes (no "<" in them)
+// are converted first, so their line breaks are kept.
+function getStartingHtml(note) {
+  if (!note || !note.content) {
+    return ''
+  }
+  if (!note.content.includes('<')) {
+    return plainTextToHtml(note.content)
+  }
+  return note.content
+}
+
+// Asks before throwing away unsaved changes.
+function closeIfConfirmed(hasChanges, onClose) {
+  if (!hasChanges || window.confirm('Discard your changes?')) {
+    onClose()
+  }
+}
 
 // note is null when creating a new note.
 function NoteModal({ note, onSave, onClose }) {
-  const [title, setTitle] = useState(note ? note.title : '')
-  const [content, setContent] = useState(note ? note.content : '')
-  const [tags, setTags] = useState(note ? note.tags : [])
+  const startTitle = note ? note.title : ''
+  const startTags = note ? note.tags : []
+  const startPinned = note ? note.isPinned : false
+
+  const [title, setTitle] = useState(startTitle)
+  const [startingHtml] = useState(() => getStartingHtml(note))
+  const [content, setContent] = useState(startingHtml)
+  // The editor's HTML right after it loaded the note. Content only counts as
+  // changed when it differs from this, so just opening a note changes nothing.
+  const [baseline, setBaseline] = useState(null)
+  const [tags, setTags] = useState(startTags)
   const [tagInput, setTagInput] = useState('')
-  const [isPinned, setIsPinned] = useState(note ? note.isPinned : false)
+  const [isPinned, setIsPinned] = useState(startPinned)
   const [errors, setErrors] = useState({})
   const [serverError, setServerError] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const contentChanged = baseline !== null && content !== baseline
+  const tagsChanged = JSON.stringify(tags) !== JSON.stringify(startTags)
+  const hasChanges =
+    title !== startTitle ||
+    contentChanged ||
+    tagsChanged ||
+    isPinned !== startPinned ||
+    tagInput.trim() !== ''
+
+  const contentLength = content.length
+  const overLimit = contentLength > CONTENT_MAX_LENGTH
+  let counterClass = 'counter'
+  if (overLimit) {
+    counterClass = 'counter counter-over'
+  } else if (contentLength > CONTENT_WARNING_LENGTH) {
+    counterClass = 'counter counter-warn'
+  }
+
   useEffect(() => {
     function handleKeyDown(event) {
       if (event.key === 'Escape') {
-        onClose()
+        closeIfConfirmed(hasChanges, onClose)
       }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+  }, [hasChanges, onClose])
+
+  function requestClose() {
+    closeIfConfirmed(hasChanges, onClose)
+  }
+
+  function handleContentChange(html) {
+    setContent(html)
+    // The first call comes right after the editor loads: remember it as the baseline.
+    setBaseline((current) => (current === null ? html : current))
+  }
 
   function addTag() {
     const tag = tagInput.trim().toLowerCase()
@@ -70,8 +129,8 @@ function NoteModal({ note, onSave, onClose }) {
     } else if (title.trim().length > TITLE_MAX_LENGTH) {
       newErrors.title = `Title must be at most ${TITLE_MAX_LENGTH} characters`
     }
-    if (content.length > CONTENT_MAX_LENGTH) {
-      newErrors.content = `Content must be at most ${CONTENT_MAX_LENGTH} characters`
+    if (overLimit) {
+      newErrors.content = `Content must be at most ${CONTENT_MAX_LENGTH.toLocaleString()} characters`
     }
     if (tagInput.trim() !== '') {
       newErrors.tags = 'Press Enter or comma to add this tag, or clear it'
@@ -80,6 +139,7 @@ function NoteModal({ note, onSave, onClose }) {
   }
 
   // The backend uses .strict(), so only these four fields may be sent.
+  // When editing, only the fields that changed are sent.
   function buildPayload() {
     const fields = { title: title.trim(), content, tags, isPinned }
     if (!note) {
@@ -90,10 +150,10 @@ function NoteModal({ note, onSave, onClose }) {
     if (fields.title !== note.title) {
       changes.title = fields.title
     }
-    if (fields.content !== note.content) {
+    if (contentChanged) {
       changes.content = fields.content
     }
-    if (JSON.stringify(fields.tags) !== JSON.stringify(note.tags)) {
+    if (tagsChanged) {
       changes.tags = fields.tags
     }
     if (fields.isPinned !== note.isPinned) {
@@ -139,13 +199,18 @@ function NoteModal({ note, onSave, onClose }) {
     // onMouseDown (not onClick), so dragging a text selection out of the modal
     // does not close it and lose what was typed.
     <div
-      className="modal-overlay"
-      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+      className="modal-overlay modal-overlay-editor"
+      onMouseDown={(event) => event.target === event.currentTarget && requestClose()}
     >
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
+      <div
+        className="modal modal-editor"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-heading"
+      >
         <div className="modal-header">
           <h2 id="modal-heading">{note ? 'Edit note' : 'New note'}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close">
             ×
           </button>
         </div>
@@ -173,19 +238,26 @@ function NoteModal({ note, onSave, onClose }) {
 
           <div className="field">
             <div className="label-row">
-              <label htmlFor="note-content">Content</label>
-              <span className="counter">
-                {content.length}/{CONTENT_MAX_LENGTH}
+              <span className="field-label">Content</span>
+              <span className={counterClass} aria-live="polite">
+                {contentLength.toLocaleString()} / {CONTENT_MAX_LENGTH.toLocaleString()} characters
+                (incl. formatting)
               </span>
             </div>
-            <textarea
-              id="note-content"
-              rows={8}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              maxLength={CONTENT_MAX_LENGTH}
+            <RichTextEditor
+              value={startingHtml}
+              onChange={handleContentChange}
+              placeholder="Start writing…"
+              disabled={saving}
             />
-            {errors.content && <p className="field-error">{errors.content}</p>}
+            {overLimit && (
+              <p className="field-error">
+                This note is too long to save. Remove{' '}
+                {(contentLength - CONTENT_MAX_LENGTH).toLocaleString()} characters (formatting
+                counts too).
+              </p>
+            )}
+            {errors.content && !overLimit && <p className="field-error">{errors.content}</p>}
           </div>
 
           <div className="field">
@@ -223,11 +295,11 @@ function NoteModal({ note, onSave, onClose }) {
           </label>
 
           <div className="modal-actions">
-            <button type="button" className="btn" onClick={onClose}>
+            <button type="button" className="btn" onClick={requestClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Saving...' : 'Save'}
+            <button type="submit" className="btn btn-primary" disabled={saving || overLimit}>
+              {saving ? 'Saving…' : 'Save'}
             </button>
           </div>
         </form>

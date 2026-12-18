@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { notesApi } from '../api/client.js'
+import { getSessionGeneration, isSessionChangedError, notesApi } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import NoteCard from '../components/NoteCard.jsx'
 import NoteModal from '../components/NoteModal.jsx'
@@ -38,6 +38,8 @@ function NotesPage() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // Kept apart from `error`, so a successful reload clears only its own error.
+  const [listError, setListError] = useState('')
   const [success, setSuccess] = useState('')
 
   const [searchInput, setSearchInput] = useState('')
@@ -48,6 +50,9 @@ function NotesPage() {
   const [reloadCount, setReloadCount] = useState(0)
 
   const [modalOpen, setModalOpen] = useState(false)
+  // Goes up every time the note modal opens or closes, so a slow save only
+  // closes the modal it was started from.
+  const modalSessionRef = useRef(0)
   const [editingNote, setEditingNote] = useState(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -57,6 +62,22 @@ function NotesPage() {
   const [importProgress, setImportProgress] = useState('')
   const fileInputRef = useRef(null)
   const busy = exporting || importProgress !== ''
+
+  // False after the page unmounts (e.g. logout), so import/export stop quietly.
+  const mountedRef = useRef(false)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  // Returns a function that tells whether the page and the login session
+  // that started a task are both still active.
+  function captureSession() {
+    const generation = getSessionGeneration()
+    return () => mountedRef.current && getSessionGeneration() === generation
+  }
 
   // Wait until the user stops typing before searching.
   useEffect(() => {
@@ -82,10 +103,11 @@ function NotesPage() {
           setNotes(data.notes)
           setTotalPages(data.pagination.totalPages)
           setTotal(data.pagination.total)
+          setListError('')
         }
       } catch (err) {
         if (!ignore) {
-          setError(err.message)
+          setListError(err.message)
         }
       } finally {
         if (!ignore) {
@@ -128,16 +150,19 @@ function NotesPage() {
   }
 
   function openNewNote() {
+    modalSessionRef.current += 1
     setEditingNote(null)
     setModalOpen(true)
   }
 
   function openEditNote(note) {
+    modalSessionRef.current += 1
     setEditingNote(note)
     setModalOpen(true)
   }
 
   function closeModal() {
+    modalSessionRef.current += 1
     setModalOpen(false)
     setEditingNote(null)
   }
@@ -150,12 +175,16 @@ function NotesPage() {
 
   // Errors are shown inside the modal, so they are not caught here.
   async function handleSave(payload) {
+    const modalSession = modalSessionRef.current
     if (editingNote) {
       await notesApi.update(editingNote._id, payload)
     } else {
       await notesApi.create(payload)
     }
-    closeModal()
+    // Don't close a different modal the user opened while this was saving.
+    if (modalSessionRef.current === modalSession) {
+      closeModal()
+    }
     reloadNotes()
   }
 
@@ -189,9 +218,13 @@ function NotesPage() {
 
   async function handleExport() {
     clearMessages()
+    const isSessionActive = captureSession()
     setExporting(true)
     try {
       const allNotes = await notesApi.listAll()
+      if (!isSessionActive()) {
+        return
+      }
       if (allNotes.length === 0) {
         setSuccess('No notes to export')
         return
@@ -205,9 +238,14 @@ function NotesPage() {
       downloadJson(data, `notes-export-${todayString()}.json`)
       setSuccess(`Exported ${plural(data.length, 'note')}`)
     } catch (err) {
-      setError(err.message)
+      // After a logout or account switch there is nothing to report on this page.
+      if (isSessionActive() && !isSessionChangedError(err)) {
+        setError(`Export failed: ${err.message}`)
+      }
     } finally {
-      setExporting(false)
+      if (mountedRef.current) {
+        setExporting(false)
+      }
     }
   }
 
@@ -219,12 +257,20 @@ function NotesPage() {
       return
     }
     clearMessages()
+    // The import belongs to the account that started it. It stops if the page
+    // unmounts or the user logs out / switches accounts meanwhile.
+    const isSessionActive = captureSession()
 
     let rawNotes
     try {
       rawNotes = await parseImportFile(file)
     } catch (err) {
-      setError(err.message)
+      if (isSessionActive()) {
+        setError(err.message)
+      }
+      return
+    }
+    if (!isSessionActive()) {
       return
     }
 
@@ -240,6 +286,10 @@ function NotesPage() {
     try {
       // One at a time, so the server is not flooded and progress can be shown.
       for (let i = 0; i < validNotes.length; i++) {
+        // Checked before every POST, so no note is written into another account.
+        if (!isSessionActive()) {
+          return
+        }
         setImportProgress(`Importing ${i + 1} / ${validNotes.length}…`)
         try {
           await notesApi.create(validNotes[i])
@@ -253,7 +303,12 @@ function NotesPage() {
         }
       }
     } finally {
-      setImportProgress('')
+      if (mountedRef.current) {
+        setImportProgress('')
+      }
+    }
+    if (!isSessionActive()) {
+      return
     }
 
     let summary = `Imported ${plural(imported, 'note')}`
@@ -426,6 +481,20 @@ function NotesPage() {
               className="icon-btn"
               onClick={() => setSuccess('')}
               aria-label="Dismiss message"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {listError && (
+          <div className="banner banner-error banner-dismissible">
+            <span>Could not load notes: {listError}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setListError('')}
+              aria-label="Dismiss error"
             >
               ×
             </button>

@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { authApi, notesApi } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
+import { useModalFocus } from '../hooks/useModalFocus.js'
 
 // initials are shown in the avatar.
 // total is the note count from the dashboard, or null if the dashboard is filtered.
@@ -10,6 +12,8 @@ function ProfileModal({ initials, total, onClose }) {
   const [profileError, setProfileError] = useState('')
   const [allNotes, setAllNotes] = useState(null)
   const [statsError, setStatsError] = useState('')
+  const dialogRef = useRef(null)
+  useModalFocus(dialogRef)
 
   useEffect(() => {
     function handleKeyDown(event) {
@@ -87,15 +91,22 @@ function ProfileModal({ initials, total, onClose }) {
     )
   }
 
-  return (
+  // Rendered outside #root, so the page behind can be made inert while it is open.
+  return createPortal(
     <div
       className="modal-overlay"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
-      <div className="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="profile-heading">
+      <div
+        className="modal modal-small"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="profile-heading"
+      >
         <div className="modal-header">
           <h2 id="profile-heading">Your profile</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" autoFocus>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" data-autofocus>
             ×
           </button>
         </div>
@@ -121,7 +132,8 @@ function ProfileModal({ initials, total, onClose }) {
           Log out
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

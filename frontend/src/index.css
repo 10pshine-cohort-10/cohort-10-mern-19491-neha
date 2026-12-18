@@ -76,6 +76,13 @@ h3 {
   padding: 48px 16px;
 }
 
+.session-error-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
 .btn {
   font: inherit;
   font-size: 0.95rem;

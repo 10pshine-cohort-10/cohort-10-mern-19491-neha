@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { TagPill } from './NoteCard.jsx'
 import RichTextEditor from './RichTextEditor.jsx'
+import { useModalFocus } from '../hooks/useModalFocus.js'
 import { htmlToPlainText, plainTextToHtml } from '../utils/notesTransfer.js'
 
 // These match the backend's Zod rules in note.validator.js.
@@ -51,6 +53,8 @@ function NoteModal({ note, onSave, onClose }) {
   // Used to focus the first field with an error.
   const titleRef = useRef(null)
   const editorWrapRef = useRef(null)
+  const dialogRef = useRef(null)
+  useModalFocus(dialogRef)
 
   const contentChanged = baseline !== null && content !== baseline
   const tagsChanged = JSON.stringify(tags) !== JSON.stringify(startTags)
@@ -223,7 +227,8 @@ function NoteModal({ note, onSave, onClose }) {
     }
   }
 
-  return (
+  // Rendered outside #root, so the page behind can be made inert while it is open.
+  return createPortal(
     // onMouseDown (not onClick), so dragging a text selection out of the modal
     // does not close it and lose what was typed.
     <div
@@ -232,6 +237,7 @@ function NoteModal({ note, onSave, onClose }) {
     >
       <div
         className="modal modal-editor"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-heading"
@@ -261,7 +267,7 @@ function NoteModal({ note, onSave, onClose }) {
               onChange={handleTitleChange}
               maxLength={TITLE_MAX_LENGTH}
               aria-invalid={errors.title ? 'true' : undefined}
-              autoFocus
+              data-autofocus
             />
             {errors.title && <p className="field-error">{errors.title}</p>}
           </div>
@@ -334,7 +340,8 @@ function NoteModal({ note, onSave, onClose }) {
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

@@ -6,6 +6,9 @@ const LIST_ALL_MAX_PAGES = 100
 // The token is kept in memory too, so the app still works if localStorage is blocked.
 let currentToken = readStoredToken()
 let onUnauthorized = null
+// Goes up on every login and logout, so long tasks (export, import) can tell
+// that the account changed while they were running.
+let sessionGeneration = 0
 
 function readStoredToken() {
   try {
@@ -19,8 +22,13 @@ export function getToken() {
   return currentToken
 }
 
+export function getSessionGeneration() {
+  return sessionGeneration
+}
+
 export function saveToken(token) {
   currentToken = token
+  sessionGeneration += 1
   try {
     localStorage.setItem(TOKEN_KEY, token)
   } catch {
@@ -30,6 +38,7 @@ export function saveToken(token) {
 
 export function clearToken() {
   currentToken = null
+  sessionGeneration += 1
   try {
     localStorage.removeItem(TOKEN_KEY)
   } catch {
@@ -39,6 +48,21 @@ export function clearToken() {
 
 export function setUnauthorizedHandler(handler) {
   onUnauthorized = handler
+}
+
+const SESSION_CHANGED = 'SESSION_CHANGED'
+
+// Thrown when the user logged out or switched accounts while a task was running.
+export function isSessionChangedError(err) {
+  return err?.code === SESSION_CHANGED
+}
+
+function assertSameSession(generation) {
+  if (generation !== sessionGeneration) {
+    const error = new Error('You logged out or switched accounts, so this was stopped.')
+    error.code = SESSION_CHANGED
+    throw error
+  }
 }
 
 export async function request(path, options = {}) {
@@ -77,8 +101,9 @@ export async function request(path, options = {}) {
 
   if (!res.ok) {
     // Only a request that sent a token means "session expired". A 401 from
-    // /login (wrong password) must not log anyone out.
-    if (res.status === 401 && token) {
+    // /login (wrong password) must not log anyone out, and neither may a late
+    // 401 for a token that was already replaced by a newer login.
+    if (res.status === 401 && token && token === getToken()) {
       clearToken()
       if (onUnauthorized) {
         onUnauthorized()
@@ -120,18 +145,25 @@ export const notesApi = {
   remove: (id) => request(`/api/notes/${id}`, { method: 'DELETE' }),
 
   // Loads every note, one page at a time. Used by export and the profile stats.
+  // Throws if the session changes midway (so notes from two accounts are never
+  // mixed) or if there are more pages than the safety cap allows.
   listAll: async () => {
+    const generation = sessionGeneration
     const allNotes = []
-    let page = 1
-    // The page cap is a safety net so this loop can never run forever.
-    while (page <= LIST_ALL_MAX_PAGES) {
+    for (let page = 1; ; page += 1) {
+      assertSameSession(generation)
       const data = await notesApi.list({ page, limit: LIST_ALL_PAGE_SIZE })
+      assertSameSession(generation)
       allNotes.push(...data.notes)
       if (page >= data.pagination.totalPages) {
-        break
+        return allNotes
       }
-      page += 1
+      // The page cap is a safety net so this loop can never run forever.
+      if (page >= LIST_ALL_MAX_PAGES) {
+        throw new Error(
+          `You have more than ${(LIST_ALL_MAX_PAGES * LIST_ALL_PAGE_SIZE).toLocaleString()} notes, which is more than can be loaded at once.`,
+        )
+      }
     }
-    return allNotes
   },
 }

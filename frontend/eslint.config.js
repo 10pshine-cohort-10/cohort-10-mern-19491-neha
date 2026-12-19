@@ -20,4 +20,11 @@ export default defineConfig([
       },
     },
   },
+  {
+    // Jest globals (describe, it, expect, jest) for the unit tests.
+    files: ['tests/**/*.{js,jsx}'],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.node, ...globals.jest },
+    },
+  },
 ])

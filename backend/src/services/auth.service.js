@@ -118,11 +118,14 @@ async function login({ email, password }) {
     const user = await userRepository.findByEmail(email, { withPassword: true });
     if (!user) {
       await bcrypt.compare(password, await getDummyHash());
+      // No email in the log: it is personal data.
+      logger.info('Login failed');
       throw new UnauthorizedError(INVALID_CREDENTIALS_MESSAGE);
     }
 
     const passwordMatches = await bcrypt.compare(password, user.password);
     if (!passwordMatches) {
+      logger.info('Login failed');
       throw new UnauthorizedError(INVALID_CREDENTIALS_MESSAGE);
     }
 

@@ -1,6 +1,7 @@
 // @ts-check
 const logger = require('../config/logger');
 const authService = require('../services/auth.service');
+const { disconnectTokenSockets } = require('../realtime/socket');
 const { UnauthorizedError } = require('../utils/errors');
 
 /**
@@ -70,6 +71,12 @@ async function logout(req, res, next) {
     const { id, jti, exp } = requireAuthUser(req);
     await authService.logout({ jti, exp });
     logger.info({ userId: id }, 'User logged out');
+    // Close the real-time connections of this token only. Other tabs with another token stay connected.
+    try {
+      await disconnectTokenSockets(id, jti);
+    } catch {
+      logger.warn({ userId: id }, 'Could not disconnect sockets after logout');
+    }
     res.status(204).end();
   } catch (err) {
     next(err);

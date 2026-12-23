@@ -33,7 +33,8 @@ function closeIfConfirmed(hasChanges, onClose) {
 }
 
 // note is null when creating a new note.
-function NoteModal({ note, onSave, onClose }) {
+// changedElsewhere is true when this note was saved in another tab while open here.
+function NoteModal({ note, changedElsewhere, onSave, onClose }) {
   const startTitle = note ? note.title : ''
   const startTags = note ? note.tags : []
   const startPinned = note ? note.isPinned : false
@@ -250,6 +251,12 @@ function NoteModal({ note, onSave, onClose }) {
         </div>
 
         {serverError && <div className="banner banner-error">{serverError}</div>}
+        {/* Hidden while saving: our own save also sends a "changed" event. */}
+        {changedElsewhere && !saving && (
+          <div className="banner banner-info" role="status">
+            This note was changed in another tab. Saving will overwrite those changes.
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} noValidate>
           <div className="field">

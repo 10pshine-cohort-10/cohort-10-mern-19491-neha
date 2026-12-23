@@ -67,6 +67,7 @@ h3 {
   font-weight: 800;
   color: var(--primary-dark);
   letter-spacing: -0.5px;
+  flex-shrink: 0;
 }
 
 .loading-screen,
@@ -97,11 +98,18 @@ h3 {
   transition:
     background var(--speed),
     border-color var(--speed),
-    box-shadow var(--speed);
+    color var(--speed),
+    box-shadow var(--speed),
+    transform var(--speed);
 }
 
 .btn:hover:not(:disabled) {
   background: var(--surface);
+  border-color: #ddd5c6;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .btn:disabled {
@@ -139,11 +147,17 @@ h3 {
   padding: 6px 8px;
   border-radius: 8px;
   color: var(--text-muted);
-  transition: background var(--speed);
+  transition:
+    background var(--speed),
+    transform var(--speed);
 }
 
 .icon-btn:hover {
   background: var(--surface);
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
 }
 
 .icon-btn-danger:hover {
@@ -372,25 +386,46 @@ textarea:focus {
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 20px;
   padding: 12px 24px;
   background: rgba(250, 248, 244, 0.92);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
+/* Ivory search box with a magnifier icon. */
 .nav-search {
   flex: 1;
+  min-width: 0;
   max-width: 520px;
   margin: 0 auto;
-  background: var(--surface);
+  padding-left: 38px;
+  background-color: #fffdf8;
+  background-image: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="%237a7266" stroke-width="2.2" stroke-linecap="round"%3E%3Ccircle cx="11" cy="11" r="7"/%3E%3Cpath d="m20 20-3.5-3.5"/%3E%3C/svg%3E');
+  background-repeat: no-repeat;
+  background-position: 13px center;
+  border-radius: 999px;
+}
+
+.nav-search::placeholder {
+  color: #a39a8c;
+}
+
+.nav-search:hover {
+  border-color: #ddd5c6;
+}
+
+.nav-search:focus {
+  background-color: #fff;
 }
 
 .nav-right {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 .nav-tools {
@@ -437,6 +472,82 @@ button.avatar:hover {
   cursor: default;
 }
 
+/* Real-time connection status, next to the avatar. */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  transition:
+    background var(--speed),
+    border-color var(--speed),
+    color var(--speed);
+}
+
+.status-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #a89f92;
+  transition: background var(--speed);
+}
+
+.status-live {
+  background: var(--primary-light);
+  border-color: #cfe1cc;
+  color: #3f6644;
+}
+
+.status-live .status-dot {
+  background: var(--primary);
+}
+
+/* A soft ring that grows and fades around the "Live" dot. */
+.status-live .status-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  animation: live-pulse 2s ease-out infinite;
+}
+
+@keyframes live-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+.status-connecting,
+.status-reconnecting {
+  background: var(--accent-light);
+  border-color: #efdcb4;
+  color: #7a5a1e;
+}
+
+.status-connecting .status-dot,
+.status-reconnecting .status-dot {
+  background: #e8bf68;
+}
+
 /* ---------- Notes page ---------- */
 
 .notes-main {
@@ -455,10 +566,12 @@ button.avatar:hover {
   gap: 4px;
   padding: 5px 6px 5px 12px;
   border-radius: 999px;
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--primary-light);
+  border: 1px solid #cfe1cc;
+  color: #3f6644;
   font-size: 0.9rem;
-  font-weight: 600;
+  font-weight: 700;
+  animation: fade-in var(--speed) ease-out;
 }
 
 .section-heading {
@@ -489,16 +602,29 @@ button.avatar:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: 18px 18px 12px;
+  padding: 20px 20px 14px;
   overflow: hidden;
+  animation: fade-in var(--speed) ease-out;
   transition:
     box-shadow var(--speed),
+    border-color var(--speed),
     transform var(--speed);
 }
 
 .note-card:hover {
+  border-color: #ddd5c6;
   box-shadow: var(--shadow-hover);
   transform: translateY(-2px);
+}
+
+/* Pinned notes get a warm tint as well as the gold bar. */
+.note-card.pinned {
+  background: #fffcf4;
+  border-color: #efdcb4;
+}
+
+.note-card.pinned:hover {
+  border-color: #e6cb92;
 }
 
 /* Thin gold bar along the top of pinned notes. */
@@ -606,11 +732,18 @@ button.avatar:hover {
   font: inherit;
   font-size: 0.8rem;
   font-weight: 700;
-  padding: 2px 10px;
+  line-height: 1.4;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: border-color var(--speed);
+  transition:
+    border-color var(--speed),
+    transform var(--speed);
+}
+
+button.tag-pill:active {
+  transform: scale(0.96);
 }
 
 button.tag-pill:hover {
@@ -739,8 +872,9 @@ button.tag-pill:hover {
   text-align: center;
   padding: 56px 16px;
   background: var(--card);
-  border: 1px dashed var(--border);
+  border: 1px dashed #ddd5c6;
   border-radius: var(--radius);
+  animation: fade-in 200ms ease-out;
 }
 
 .empty-icon {
@@ -777,6 +911,8 @@ button.tag-pill:hover {
   justify-content: center;
   padding: 16px;
   z-index: 10;
+  backdrop-filter: blur(2px);
+  animation: fade-in var(--speed) ease-out;
 }
 
 .modal {
@@ -789,6 +925,27 @@ button.tag-pill:hover {
   border-radius: 20px;
   box-shadow: 0 16px 40px rgba(47, 42, 36, 0.18);
   padding: 24px 26px;
+  animation: modal-in 200ms ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .modal-small {
@@ -1048,6 +1205,24 @@ button.tag-pill:hover {
   color: var(--text-muted);
 }
 
+/* ---------- Narrow laptops ---------- */
+
+/* The pill shrinks to just its dot; the label stays readable by screen readers. */
+@media (max-width: 960px) {
+  .status-pill {
+    padding: 0 10px;
+  }
+
+  .status-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
 /* ---------- Mobile ---------- */
 
 @media (max-width: 720px) {
@@ -1059,6 +1234,7 @@ button.tag-pill:hover {
 
   .nav-right {
     margin-left: auto;
+    gap: 8px;
   }
 
   /* The search box gets its own full-width row under the logo. */

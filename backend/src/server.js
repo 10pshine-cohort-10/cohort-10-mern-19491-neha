@@ -1,4 +1,5 @@
 // @ts-check
+const http = require('http');
 const env = require('./config/env');
 const logger = require('./config/logger');
 const { connectDatabase, disconnectDatabase } = require('./config/db');
@@ -6,6 +7,7 @@ const { User } = require('./models/user.model');
 const { RevokedToken } = require('./models/revokedToken.model');
 const { Note } = require('./models/note.model');
 const app = require('./app');
+const { initSocket, closeSocket } = require('./realtime/socket');
 
 /** @type {import('http').Server | undefined} */
 let server;
@@ -18,7 +20,10 @@ async function startServer() {
   try {
     await connectDatabase();
     await Promise.all([User.init(), RevokedToken.init(), Note.init()]);
-    server = app.listen(env.PORT, () => {
+    // Express and Socket.IO share one HTTP server (and one port).
+    server = http.createServer(app);
+    initSocket(server);
+    server.listen(env.PORT, () => {
       logger.info({ port: env.PORT, env: env.NODE_ENV }, 'Server listening');
     });
   } catch (err) {
@@ -39,7 +44,10 @@ async function shutdown(signal) {
 
   logger.info({ signal }, 'Shutdown signal received');
   try {
-    if (server) {
+    // Close the sockets first: open WebSocket connections would keep the HTTP server open.
+    await closeSocket();
+    // io.close() above already closes the HTTP server, so only close it if it is still listening.
+    if (server && server.listening) {
       const activeServer = server;
       await new Promise((resolve, reject) => {
         activeServer.close((err) => {

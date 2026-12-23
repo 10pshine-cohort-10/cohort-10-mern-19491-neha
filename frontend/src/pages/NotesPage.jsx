@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { getSessionGeneration, isSessionChangedError, notesApi } from '../api/client.js'
+import { io } from 'socket.io-client'
+import {
+  getSessionGeneration,
+  getToken,
+  isSessionChangedError,
+  notesApi,
+} from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import NoteCard from '../components/NoteCard.jsx'
 import NoteModal from '../components/NoteModal.jsx'
@@ -13,6 +19,27 @@ import {
 
 const PAGE_SIZE = 9
 const SEARCH_DELAY_MS = 400
+// Many note events in a row (e.g. an import) cause only one refetch.
+const REALTIME_REFRESH_DELAY_MS = 300
+
+const CONNECTION_LABELS = {
+  connecting: 'Connecting…',
+  live: 'Live',
+  reconnecting: 'Reconnecting…',
+  offline: 'Offline',
+}
+
+// With an absolute VITE_API_BASE_URL (e.g. https://api.example.com/api) the socket
+// connects to that server's origin. Otherwise it uses the current origin, which
+// the Vite dev server proxies to the backend.
+function getSocketUrl() {
+  const base = import.meta.env.VITE_API_BASE_URL || ''
+  try {
+    return new URL(base).origin
+  } catch {
+    return undefined
+  }
+}
 
 function getInitials(user) {
   const words = (user.name || '').trim().split(/\s+/).filter(Boolean)
@@ -31,6 +58,7 @@ function plural(count, word) {
 
 function NotesPage() {
   const { user } = useAuth()
+  const token = getToken()
 
   const [notes, setNotes] = useState([])
   const [page, setPage] = useState(1)
@@ -41,6 +69,8 @@ function NotesPage() {
   // Kept apart from `error`, so a successful reload clears only its own error.
   const [listError, setListError] = useState('')
   const [success, setSuccess] = useState('')
+  // e.g. "This note was deleted in another tab."
+  const [notice, setNotice] = useState('')
 
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
@@ -56,6 +86,13 @@ function NotesPage() {
   const [editingNote, setEditingNote] = useState(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  // True when the note open in the editor was saved in another tab.
+  const [changedElsewhere, setChangedElsewhere] = useState(false)
+
+  // 'connecting', 'live', 'reconnecting' or 'offline'.
+  const [connection, setConnection] = useState(token ? 'connecting' : 'offline')
+  // The id of the note open in the editor, for the socket handlers below.
+  const editingIdRef = useRef(null)
 
   const [exporting, setExporting] = useState(false)
   // e.g. "Importing 3 / 20…" while an import runs, otherwise ''.
@@ -99,6 +136,12 @@ function NotesPage() {
     async function loadNotes() {
       try {
         const data = await notesApi.list({ page, limit: PAGE_SIZE, search, tag })
+        // Notes were deleted (e.g. in another tab) and this page is now empty:
+        // show the page before it instead.
+        if (!ignore && data.notes.length === 0 && page > 1) {
+          setPage(page - 1)
+          return
+        }
         if (!ignore) {
           setNotes(data.notes)
           setTotalPages(data.pagination.totalPages)
@@ -121,6 +164,93 @@ function NotesPage() {
       ignore = true
     }
   }, [page, search, tag, reloadCount])
+
+  useEffect(() => {
+    editingIdRef.current = modalOpen && editingNote ? editingNote._id : null
+  }, [modalOpen, editingNote])
+
+  // Real-time updates: other tabs (and devices) of the same user tell us when
+  // notes change. One socket per token; the cleanup closes it again, which also
+  // keeps React StrictMode's double mount from leaving a second connection open.
+  useEffect(() => {
+    if (!token) {
+      return
+    }
+
+    const socket = io(getSocketUrl(), { auth: { token } })
+    let refreshTimer = null
+    let hasConnected = false
+
+    // Reload the current page with the current search/tag, without the loading
+    // skeleton. The server keeps pinned-first order, pagination and totals right.
+    function scheduleRefresh() {
+      clearTimeout(refreshTimer)
+      refreshTimer = setTimeout(() => {
+        setReloadCount((count) => count + 1)
+      }, REALTIME_REFRESH_DELAY_MS)
+    }
+
+    function handleUpdated(payload) {
+      // Don't touch the user's draft; just warn them.
+      if (payload?.note && payload.note._id === editingIdRef.current) {
+        setChangedElsewhere(true)
+      }
+      scheduleRefresh()
+    }
+
+    function handleDeleted(payload) {
+      if (payload?.noteId && payload.noteId === editingIdRef.current) {
+        setModalOpen(false)
+        setEditingNote(null)
+        setChangedElsewhere(false)
+        setNotice('This note was deleted in another tab.')
+      }
+      scheduleRefresh()
+    }
+
+    function handleConnect() {
+      setConnection('live')
+      // After a reconnect, catch up on changes made while we were offline.
+      if (hasConnected) {
+        scheduleRefresh()
+      }
+      hasConnected = true
+    }
+
+    function handleDisconnect(reason) {
+      // The server closed it on purpose (logout or expired token): it won't reconnect.
+      setConnection(reason === 'io server disconnect' ? 'offline' : 'reconnecting')
+    }
+
+    function handleConnectError(err) {
+      // A rejected token is not retried, so this can't loop. If the token is really
+      // invalid, the next REST call gets a 401 and logs the user out.
+      if (err?.message === 'Unauthorized' || !socket.active) {
+        setConnection('offline')
+      } else {
+        setConnection('reconnecting')
+      }
+    }
+
+    function handleReconnectAttempt() {
+      setConnection('reconnecting')
+    }
+
+    socket.on('connect', handleConnect)
+    socket.on('disconnect', handleDisconnect)
+    socket.on('connect_error', handleConnectError)
+    socket.io.on('reconnect_attempt', handleReconnectAttempt)
+    socket.on('note:created', scheduleRefresh)
+    socket.on('note:updated', handleUpdated)
+    socket.on('note:deleted', handleDeleted)
+
+    return () => {
+      clearTimeout(refreshTimer)
+      socket.removeAllListeners()
+      socket.io.off('reconnect_attempt', handleReconnectAttempt)
+      socket.disconnect()
+    }
+  }, [token])
 
   function reloadNotes() {
     setLoading(true)
@@ -152,12 +282,14 @@ function NotesPage() {
   function openNewNote() {
     modalSessionRef.current += 1
     setEditingNote(null)
+    setChangedElsewhere(false)
     setModalOpen(true)
   }
 
   function openEditNote(note) {
     modalSessionRef.current += 1
     setEditingNote(note)
+    setChangedElsewhere(false)
     setModalOpen(true)
   }
 
@@ -165,11 +297,13 @@ function NotesPage() {
     modalSessionRef.current += 1
     setModalOpen(false)
     setEditingNote(null)
+    setChangedElsewhere(false)
   }
 
   function clearMessages() {
     setError('')
     setSuccess('')
+    setNotice('')
     setMenuOpen(false)
   }
 
@@ -442,6 +576,14 @@ function NotesPage() {
           >
             + <span className="hide-mobile">New Note</span>
           </button>
+          <span
+            className={`status-pill status-${connection}`}
+            aria-live="polite"
+            title={CONNECTION_LABELS[connection]}
+          >
+            <span className="status-dot" aria-hidden="true" />
+            <span className="status-label">{CONNECTION_LABELS[connection]}</span>
+          </span>
           <button
             type="button"
             className="avatar"
@@ -472,6 +614,20 @@ function NotesPage() {
         )}
 
         {importProgress && <div className="banner banner-info">{importProgress}</div>}
+
+        {notice && (
+          <div className="banner banner-info banner-dismissible">
+            <span>{notice}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setNotice('')}
+              aria-label="Dismiss message"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {success && (
           <div className="banner banner-success banner-dismissible">
@@ -542,7 +698,14 @@ function NotesPage() {
         )}
       </main>
 
-      {modalOpen && <NoteModal note={editingNote} onSave={handleSave} onClose={closeModal} />}
+      {modalOpen && (
+        <NoteModal
+          note={editingNote}
+          changedElsewhere={changedElsewhere}
+          onSave={handleSave}
+          onClose={closeModal}
+        />
+      )}
       {profileOpen && (
         <ProfileModal
           initials={getInitials(user)}

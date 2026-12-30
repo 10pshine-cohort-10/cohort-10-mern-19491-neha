@@ -6,7 +6,7 @@ const logger = require('../../../src/config/logger');
 const { User } = require('../../../src/models/user.model');
 const { RevokedToken } = require('../../../src/models/revokedToken.model');
 const userRepository = require('../../../src/repositories/user.repository');
-const { ConflictError } = require('../../../src/utils/errors');
+const { ConflictError, ValidationError } = require('../../../src/utils/errors');
 
 /**
  * Awaits a promise that is expected to reject and returns the rejection reason.
@@ -20,6 +20,16 @@ async function captureRejection(promise) {
     return err;
   }
   throw new Error('Expected promise to reject, but it resolved');
+}
+
+/**
+ * Passes a value of the wrong type through the repository's typed parameters,
+ * the way a malicious request body or token claim would.
+ * @param {unknown} value
+ * @returns {any}
+ */
+function untyped(value) {
+  return value;
 }
 
 /**
@@ -72,6 +82,18 @@ describe('user.repository', () => {
     sinon.restore();
   });
 
+  /**
+   * Asserts that no User or RevokedToken model method was called.
+   * @returns {void}
+   */
+  function assertNoDatabaseCall() {
+    sinon.assert.notCalled(findOneStub);
+    sinon.assert.notCalled(findByIdStub);
+    sinon.assert.notCalled(userCreateStub);
+    sinon.assert.notCalled(revokedCreateStub);
+    sinon.assert.notCalled(revokedExistsStub);
+  }
+
   describe('findByEmail', () => {
     it('returns the user, querying by normalized email without the password', async () => {
       const query = fakeQuery(fakeUser);
@@ -80,7 +102,7 @@ describe('user.repository', () => {
       const result = await userRepository.findByEmail('  Jane@Example.COM ');
 
       expect(result).to.equal(fakeUser);
-      sinon.assert.calledOnceWithExactly(findOneStub, { email: 'jane@example.com' });
+      sinon.assert.calledOnceWithExactly(findOneStub, { email: { $eq: 'jane@example.com' } });
       sinon.assert.notCalled(query.select);
     });
 
@@ -99,6 +121,14 @@ describe('user.repository', () => {
       const result = await userRepository.findByEmail('nobody@example.com');
 
       expect(result).to.equal(null);
+    });
+
+    it('rejects an operator object as the email without calling the database', async () => {
+      const err = await captureRejection(userRepository.findByEmail(untyped({ $ne: null })));
+
+      expect(err).to.be.instanceOf(ValidationError);
+      expect(err).to.have.property('statusCode', 400);
+      assertNoDatabaseCall();
     });
 
     it('propagates database errors', async () => {
@@ -121,7 +151,10 @@ describe('user.repository', () => {
       const result = await userRepository.findById(id);
 
       expect(result).to.equal(fakeUser);
-      sinon.assert.calledOnceWithExactly(findByIdStub, id);
+      sinon.assert.calledOnce(findByIdStub);
+      const queriedId = findByIdStub.firstCall.args[0];
+      expect(queriedId).to.be.instanceOf(mongoose.Types.ObjectId);
+      expect(queriedId.toString()).to.equal(id);
     });
 
     it('returns null without querying when the id is not a valid ObjectId', async () => {
@@ -129,6 +162,12 @@ describe('user.repository', () => {
 
       expect(result).to.equal(null);
       sinon.assert.notCalled(findByIdStub);
+    });
+
+    it('returns null without querying for a short id or an operator object', async () => {
+      expect(await userRepository.findById('123')).to.equal(null);
+      expect(await userRepository.findById(untyped({ $ne: null }))).to.equal(null);
+      assertNoDatabaseCall();
     });
 
     it('propagates database errors', async () => {
@@ -153,6 +192,23 @@ describe('user.repository', () => {
 
       expect(result).to.equal(fakeUser);
       sinon.assert.calledOnceWithExactly(userCreateStub, data);
+    });
+
+    it('ignores extra keys', async () => {
+      userCreateStub.resolves(fakeUser);
+
+      await userRepository.createUser(untyped({ ...data, isAdmin: true, $where: 'sleep(1000)' }));
+
+      sinon.assert.calledOnceWithExactly(userCreateStub, data);
+    });
+
+    it('rejects a field of the wrong type without calling the database', async () => {
+      const err = await captureRejection(
+        userRepository.createUser(untyped({ ...data, email: { $gt: '' } }))
+      );
+
+      expect(err).to.be.instanceOf(ValidationError);
+      assertNoDatabaseCall();
     });
 
     it('maps a duplicate email to ConflictError', async () => {
@@ -188,6 +244,15 @@ describe('user.repository', () => {
       sinon.assert.calledOnceWithExactly(revokedCreateStub, { jti: 'jti-1', expiresAt });
     });
 
+    it('rejects an operator object as the jti without calling the database', async () => {
+      const err = await captureRejection(
+        userRepository.revokeToken(untyped({ $gt: '' }), expiresAt)
+      );
+
+      expect(err).to.be.instanceOf(ValidationError);
+      assertNoDatabaseCall();
+    });
+
     it('is idempotent: an already-revoked jti resolves without error', async () => {
       revokedCreateStub.rejects(duplicateKeyError({ jti: 1 }));
 
@@ -211,7 +276,14 @@ describe('user.repository', () => {
       revokedExistsStub.returns(fakeQuery({ _id: new mongoose.Types.ObjectId() }));
 
       expect(await userRepository.isTokenRevoked('jti-1')).to.equal(true);
-      sinon.assert.calledOnceWithExactly(revokedExistsStub, { jti: 'jti-1' });
+      sinon.assert.calledOnceWithExactly(revokedExistsStub, { jti: { $eq: 'jti-1' } });
+    });
+
+    it('rejects an operator object as the jti without calling the database', async () => {
+      const err = await captureRejection(userRepository.isTokenRevoked(untyped({ $gt: '' })));
+
+      expect(err).to.be.instanceOf(ValidationError);
+      assertNoDatabaseCall();
     });
 
     it('returns false when the jti is not stored', async () => {

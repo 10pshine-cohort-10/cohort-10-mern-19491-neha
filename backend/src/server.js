@@ -59,10 +59,25 @@ async function shutdown(signal) {
   }
 }
 
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+/**
+ * Signal listeners cannot return a promise, so a failed shutdown is handled here.
+ * @param {NodeJS.Signals} signal
+ * @returns {void}
+ */
+function handleShutdownSignal(signal) {
+  shutdown(signal).catch((err) => {
+    logger.error({ err, signal }, 'Error during graceful shutdown');
+    process.exit(1);
+  });
+}
+
+process.on('SIGINT', handleShutdownSignal);
+process.on('SIGTERM', handleShutdownSignal);
 process.on('unhandledRejection', (reason) => {
   logger.error({ err: reason }, 'Unhandled promise rejection');
 });
 
-startServer();
+startServer().catch((err) => {
+  logger.fatal({ err }, 'Failed to start server');
+  process.exit(1);
+});
